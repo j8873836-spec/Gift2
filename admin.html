@@ -1,0 +1,195 @@
+<!doctype html><html lang="ar" dir="rtl"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1"><title>لوحة الهدايا</title>
+<link rel="stylesheet" href="style.css">
+<script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-app-compat.js"></script>
+<script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-auth-compat.js"></script>
+<script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore-compat.js"></script>
+<script src="config.js"></script><script src="player.js"></script></head>
+<body class="adm">
+<script>onerror=(m,u,l)=>document.body.insertAdjacentHTML("afterbegin",`<p style="color:#ff9;direction:ltr">⚠ ${m} (line ${l})</p>`)</script>
+<div id="bar"></div><div id="app" class="w"></div><div id="pv"></div>
+<script>
+const auth=firebase.auth(),app=document.getElementById("app"),bar=document.getElementById("bar"),$=s=>document.querySelector(s);
+const TYPES={image:"صورة",video:"فيديو",text:"نص",date:"تاريخ"};
+const FXG={"":"بدون",...FXN},FXSL={"":"زي الهدية",none:"بدون",...FXN};
+const DEF={type:"text",font:"Tajawal",color:"#ffffff",anim:"fade",ianim:"fade",frame:"none",fx:"",fxE:"",dm:"both",dur:5,title:"",date:"",text:""};
+const opt=o=>Object.entries(o).map(([k,l])=>`<option value="${k}">${l}</option>`).join("");
+const link=id=>new URL("index.html?g="+id,location.href).href;
+let gift,gid,dirty=false;
+
+auth.onAuthStateChanged(u=>{
+ bar.innerHTML="";
+ if(u){const s=document.createElement("span"),b=document.createElement("button");
+  s.textContent="👤 أدمن: "+u.email;b.textContent="خروج";b.onclick=()=>auth.signOut();
+  bar.append(s,b);list()}
+ else login();
+});
+
+function login(){
+ app.innerHTML='<h2>دخول</h2><input id="em" type="email" placeholder="الإيميل"><input id="pw" type="password" placeholder="الباسورد"><button class="pri" id="go">دخول</button><p id="er"></p>';
+ $("#go").onclick=()=>auth.signInWithEmailAndPassword($("#em").value,$("#pw").value).catch(e=>$("#er").textContent="مشكلة: "+e.code);
+}
+function preview(g){const v=$("#pv");v.className="ov";play(g,v,()=>v.className="")}
+
+async function list(){
+ app.innerHTML='<h2>هداياي 🎁</h2><button class="pri" id="nw">+ هدية جديدة</button><div id="ls">جاري التحميل…</div>';
+ $("#nw").onclick=()=>edit();
+ const ls=$("#ls");
+ try{
+  const q=await db.collection("gifts").get(),a=[];
+  q.forEach(d=>a.push({id:d.id,g:d.data()}));
+  a.sort((x,y)=>(y.g.updated||0)-(x.g.updated||0));
+  ls.textContent=a.length?"":"مفيش هدايا لسه";
+  a.forEach(({id,g})=>{
+   const r=document.createElement("div"),t=document.createElement("b"),m=document.createElement("small"),row=document.createElement("div");
+   r.className="cd";row.className="r";
+   t.textContent=g.title||"بدون عنوان";
+   m.textContent=(g.slides||[]).length+" شرايح · "+(LAYOUTS[g.layout||"stories"]||"")+(g.updated?" · "+new Date(g.updated).toLocaleString("ar-EG"):"");
+   const mk=(l,f)=>{const b=document.createElement("button");b.textContent=l;b.onclick=f;row.append(b)};
+   mk("✏️ تعديل",()=>edit(id,g));
+   mk("▶ معاينة",()=>preview(g));
+   mk("🔗 اللينك",()=>prompt("اللينك:",link(id)));
+   mk("📄 نسخة",async()=>{await db.collection("gifts").add({...g,title:(g.title||"")+" (نسخة)",updated:Date.now()});list()});
+   mk("🗑",async()=>{if(confirm("تمسح الهدية دي نهائي؟")){await db.collection("gifts").doc(id).delete();list()}});
+   r.append(t,m,row);ls.append(r);
+  });
+ }catch(e){ls.textContent="فشل التحميل: "+e.code}
+}
+
+function upload(f,cb){
+ return new Promise((res,rej)=>{
+  const x=new XMLHttpRequest(),fd=new FormData();
+  fd.append("file",f);fd.append("upload_preset",CFG.preset);
+  x.open("POST",`https://api.cloudinary.com/v1_1/${CFG.cloud}/auto/upload`);
+  x.upload.onprogress=e=>{if(e.lengthComputable&&cb)cb(Math.round(e.loaded/e.total*100))};
+  x.onload=()=>{let j={};try{j=JSON.parse(x.responseText)}catch(e){}
+   j.secure_url?res(j.secure_url):rej(new Error(j.error&&j.error.message||"فشل الرفع"))};
+  x.onerror=()=>rej(new Error("مشكلة في الشبكة"));
+  x.send(fd);
+ });
+}
+
+function bgEditor(o,allowDef,onchg,onpick){
+ const w=document.createElement("div");w.className="bgx";
+ w.innerHTML=`<div class="r">خلفية <select data-b="bgt">${allowDef?'<option value="">حسب الشكل</option>':""}<option value="solid">لون</option><option value="grad">تدرج</option><option value="preset">جاهزة</option><option value="image">صورتي</option></select>
+ <span data-s="solid grad"><input type="color" data-b="bgA"></span><span data-s="grad"><input type="color" data-b="bgB"></span></div>
+ <div class="sw" data-s="preset"></div>
+ <div class="r" data-s="image"><label class="fb">🖼 ارفع خلفية<input type="file" accept="image/*" data-b="file" hidden></label><label><input type="checkbox" data-b="dim"> تغميق</label><small class="bst"></small></div>`;
+ const q=s=>w.querySelector(s);
+ const sync=()=>w.querySelectorAll("[data-s]").forEach(e=>e.hidden=!e.dataset.s.split(" ").includes(o.bgt||"~"));
+ const apply=()=>{o.bg=o.bgt?bgOf(o):"";sync();dirty=true;onchg&&onchg()};
+ q("[data-b=bgt]").value=o.bgt||"";
+ q("[data-b=bgA]").value=o.bgA||"#3b1736";q("[data-b=bgB]").value=o.bgB||"#ff5c8a";q("[data-b=dim]").checked=!!o.dim;
+ q("[data-b=bgt]").oninput=e=>{o.bgt=e.target.value;apply()};
+ q("[data-b=bgA]").oninput=e=>{o.bgA=e.target.value;apply()};
+ q("[data-b=bgB]").oninput=e=>{o.bgB=e.target.value;apply()};
+ q("[data-b=dim]").oninput=e=>{o.dim=e.target.checked;apply()};
+ q("[data-b=file]").onchange=async e=>{
+  const f=e.target.files[0],st=q(".bst");if(!f)return;st.textContent="جاري الرفع…";
+  try{o.bgI=await upload(f,p=>st.textContent="جاري الرفع "+p+"%");o.bgt="image";q("[data-b=bgt]").value="image";st.textContent="✓ اترفعت";apply()}
+  catch(x){st.textContent="فشل الرفع: "+x.message}
+ };
+ BGS.forEach((b,k)=>{const x=document.createElement("button");x.type="button";x.className="swb";x.style.background=b.css;x.title=b.n;
+  x.onclick=()=>{o.bgt="preset";o.bgP=k;q("[data-b=bgt]").value="preset";apply();onpick&&onpick(b)};q(".sw").append(x)});
+ o.bg=o.bgt?bgOf(o):"";sync();
+ return w;
+}
+
+function edit(id,g){
+ gid=id;dirty=false;
+ gift=g?JSON.parse(JSON.stringify(g)):{title:"",music:"",layout:"stories",intro:"none",auto:true,fx:"",fxE:"",slides:[]};
+ gift.layout=gift.layout||"stories";gift.intro=gift.intro||"none";gift.fx=gift.fx||"";gift.fxE=gift.fxE||"";gift.slides=gift.slides||[];
+ gift.cover=gift.cover||"#7a1f2e";gift.walker=gift.walker||"";gift.walkerImg=gift.walkerImg||"";
+ if(gift.auto===undefined)gift.auto=true;
+ app.innerHTML=`<h2>${id?"تعديل":"هدية جديدة"}</h2><input id="ti" placeholder="عنوان الهدية">
+ <details open class="cd"><summary>🎨 شكل الهدية</summary>
+  <label>الشكل <select data-g="layout">${opt(LAYOUTS)}</select></label>
+  <label>المدخل <select data-g="intro">${opt(INTROS)}</select></label>
+  <label><input type="checkbox" data-g="auto"> تقليب تلقائي</label>
+  <label>شخصية الرحلة <select data-g="walker">${opt(WALKERS)}</select></label>
+  <div class="r"><label class="fb">🧑‍🎨 صورة الشخصية<input id="wi" type="file" accept="image/*" hidden></label><button id="wx">مسح</button><span id="ws">${gift.walkerImg?"✓ فيه صورة":""}</span></div>
+  <label>لون غلاف الكتاب <input type="color" data-g="cover"></label>
+  <label>تأثير الهدية <select data-g="fx">${opt(FXG)}</select></label>
+  <input data-g="fxE" placeholder="إيموجي من اختيارك مثلا 🐈🍪">
+  <div id="gbg"></div>
+  <div class="r"><label class="fb">🎵 موسيقى<input id="mu" type="file" accept="audio/*" hidden></label><span id="ms">${gift.music?"✓ فيه موسيقى":""}</span></div>
+ </details>
+ <div id="sl"></div><button id="ad">+ شريحة</button>
+ <div class="r"><button id="pb">▶ معاينة</button><button class="pri" id="sv">💾 حفظ واطلع اللينك</button><button id="bk">رجوع</button></div><div id="out"></div>`;
+ $("#ti").value=gift.title||"";
+ $("#ti").oninput=e=>{gift.title=e.target.value;dirty=true};
+ app.querySelectorAll("[data-g]").forEach(e=>{
+  const k=e.dataset.g;
+  if(e.type==="checkbox")e.checked=!!gift[k];else e.value=gift[k]??"";
+  e.oninput=()=>{gift[k]=e.type==="checkbox"?e.checked:e.value;dirty=true;if(k==="fx")tg()};
+ });
+ const fe=$("[data-g=fxE]"),tg=()=>fe.hidden=gift.fx!=="custom";tg();
+ $("#gbg").append(bgEditor(gift,true));
+ $("#mu").onchange=async e=>{const f=e.target.files[0];if(!f)return;const st=$("#ms");st.textContent="جاري الرفع…";
+  try{gift.music=await upload(f,p=>st.textContent="جاري الرفع "+p+"%");st.textContent="✓ اترفعت";dirty=true}
+  catch(x){st.textContent="فشل الرفع: "+x.message}};
+ $("#wi").onchange=async e=>{const f=e.target.files[0];if(!f)return;const st=$("#ws");st.textContent="جاري الرفع…";
+  try{gift.walkerImg=await upload(f,p=>st.textContent="جاري الرفع "+p+"%");st.textContent="✓ اترفعت";dirty=true}
+  catch(x){st.textContent="فشل الرفع: "+x.message}};
+ $("#wx").onclick=()=>{gift.walkerImg="";$("#ws").textContent="";dirty=true};
+ $("#ad").onclick=()=>{gift.slides.push({});dirty=true;draw()};
+ $("#bk").onclick=()=>{if(!dirty||confirm("فيه تعديلات ما اتحفظتش، ترجع؟"))list()};
+ $("#pb").onclick=()=>preview(gift);
+ $("#sv").onclick=save;
+ draw();
+}
+
+function mv(k,n){const a=gift.slides;if(n<0||n>=a.length)return;[a[k],a[n]]=[a[n],a[k]];dirty=true;draw()}
+
+function draw(){
+ const box=$("#sl");box.innerHTML="";
+ gift.slides.forEach((s,k)=>{
+  if(!s.bgt){s.bgt="solid";s.bgA=/^#/.test(s.bg||"")?s.bg:"#3b1736"}
+  const d=document.createElement("div");d.className="cd";
+  d.innerHTML=`<div class="r"><b>${k+1}</b><select data-k="type">${opt(TYPES)}</select><input data-k="title" placeholder="عنوان قصير" style="flex:1;min-width:90px"><button data-a="up">↑</button><button data-a="dn">↓</button><button data-a="rm">🗑</button></div>
+  <div class="r"><label class="fb">🖼 صورة<input type="file" accept="image/*" data-f="image" hidden></label><label class="fb">🎬 فيديو<input type="file" accept="video/*" data-f="video" hidden></label><span class="st"></span></div>
+  <textarea data-k="text" rows="2" placeholder="الكلام"></textarea>
+  <div class="r"><label>📅 <input type="date" data-k="date"></label><select data-k="dm">${opt(DMS)}</select></div>
+  <details><summary>🎨 الشكل والحركة</summary>
+   <div class="r"><select data-k="font">${FONTS.map(f=>`<option>${f}</option>`).join("")}</select>لون الكلام <input type="color" data-k="color"></div>
+   <div class="bgh"></div>
+   <div class="r">حركة الكلام <select data-k="anim">${opt(TANIMS)}</select></div>
+   <div class="r">حركة الصورة <select data-k="ianim">${opt(IANIMS)}</select>إطار <select data-k="frame">${opt(FRAMES)}</select></div>
+   <div class="r">تأثير <select data-k="fx">${opt(FXSL)}</select><input data-k="fxE" placeholder="🐈🍪" style="width:90px"></div>
+   <div class="r">مدة <input type="number" min="2" max="60" data-k="dur" style="width:64px"> ث</div>
+  </details>`;
+  const st=d.querySelector(".st");
+  st.textContent=s.src?"✓ فيه ملف":"";
+  d.querySelectorAll("[data-k]").forEach(e=>{
+   const key=e.dataset.k;
+   e.value=s[key]??DEF[key]??"";
+   s[key]=e.type=="number"?+e.value:e.value;
+   e.oninput=()=>{s[key]=e.type=="number"?+e.value:e.value;dirty=true};
+  });
+  const fxs=d.querySelector("[data-k=fx]"),fxe=d.querySelector("[data-k=fxE]"),tg=()=>fxe.hidden=fxs.value!=="custom";
+  tg();fxs.addEventListener("input",tg);
+  d.querySelector(".bgh").append(bgEditor(s,false,null,b=>{s.color=b.tc;d.querySelector("[data-k=color]").value=b.tc}));
+  d.querySelector("[data-a=up]").onclick=()=>mv(k,k-1);
+  d.querySelector("[data-a=dn]").onclick=()=>mv(k,k+1);
+  d.querySelector("[data-a=rm]").onclick=()=>{gift.slides.splice(k,1);dirty=true;draw()};
+  d.querySelectorAll("[data-f]").forEach(inp=>inp.onchange=async e=>{
+   const f=e.target.files[0];if(!f)return;
+   st.textContent="جاري الرفع…";
+   try{s.src=await upload(f,p=>st.textContent="جاري الرفع "+p+"%");
+    s.type=inp.dataset.f;d.querySelector("[data-k=type]").value=s.type;st.textContent="✓ اترفع";dirty=true}
+   catch(x){st.textContent="فشل الرفع: "+x.message}
+  });
+  box.append(d);
+ });
+}
+
+async function save(){
+ const ref=gid?db.collection("gifts").doc(gid):db.collection("gifts").doc(),out=$("#out");
+ gift.updated=Date.now();
+ try{
+  await ref.set(JSON.parse(JSON.stringify(gift)));gid=ref.id;dirty=false;
+  out.innerHTML='<p>✅ اتحفظت، ده اللينك:</p><input readonly onclick="this.select()">';
+  out.querySelector("input").value=link(gid);
+ }catch(e){out.textContent="فشل الحفظ: "+e.code}
+}
+</script></body></html>

@@ -1,0 +1,15 @@
+<!doctype html><html lang="ar" dir="rtl"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>هدية 🎁</title><link rel="stylesheet" href="style.css">
+<script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-app-compat.js"></script>
+<script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore-compat.js"></script>
+<script src="config.js"></script><script src="player.js"></script></head>
+<body><div id="app"><p class="m">جاري التحميل… 🎁</p></div><script>
+const id=new URLSearchParams(location.search).get("g"),app=document.getElementById("app");
+const msg=t=>app.innerHTML=`<p class="m">${t}</p>`;
+if(!id)msg("اللينك ناقص 🤔");
+else db.collection("gifts").doc(id).get()
+ .then(d=>{if(!d.exists)return msg("الهدية مش موجودة 😢");
+  const g=d.data();document.title=g.title||"هدية 🎁";play(g,app)})
+ .catch(()=>msg("حصلت مشكلة في التحميل، جرّب تاني"));
+</script></body></html>
