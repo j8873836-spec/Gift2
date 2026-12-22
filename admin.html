@@ -4,6 +4,9 @@
 <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-app-compat.js"></script>
 <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-auth-compat.js"></script>
 <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore-compat.js"></script>
+
+
+
 <script src="config.js"></script><script src="player.js"></script></head>
 <body class="adm">
 <script>onerror=(m,u,l)=>document.body.insertAdjacentHTML("afterbegin",`<p style="color:#ff9;direction:ltr">⚠ ${m} (line ${l})</p>`)</script>
@@ -12,7 +15,7 @@
 const auth=firebase.auth(),app=document.getElementById("app"),bar=document.getElementById("bar"),$=s=>document.querySelector(s);
 const TYPES={image:"صورة",video:"فيديو",text:"نص",date:"تاريخ"};
 const FXG={"":"بدون",...FXN},FXSL={"":"زي الهدية",none:"بدون",...FXN};
-const DEF={type:"text",font:"Tajawal",color:"#ffffff",anim:"fade",ianim:"fade",frame:"none",fx:"",fxE:"",dm:"both",dur:5,title:"",date:"",text:""};
+const DEF={gl:"grid",type:"text",font:"Tajawal",color:"#ffffff",anim:"fade",ianim:"fade",frame:"none",fx:"",fxE:"",dm:"both",dur:5,title:"",date:"",text:""};
 const opt=o=>Object.entries(o).map(([k,l])=>`<option value="${k}">${l}</option>`).join("");
 const link=id=>new URL("index.html?g="+id,location.href).href;
 let gift,gid,dirty=false;
@@ -148,6 +151,8 @@ function draw(){
   const d=document.createElement("div");d.className="cd";
   d.innerHTML=`<div class="r"><b>${k+1}</b><select data-k="type">${opt(TYPES)}</select><input data-k="title" placeholder="عنوان قصير" style="flex:1;min-width:90px"><button data-a="up">↑</button><button data-a="dn">↓</button><button data-a="rm">🗑</button></div>
   <div class="r"><label class="fb">🖼 صورة<input type="file" accept="image/*" data-f="image" hidden></label><label class="fb">🎬 فيديو<input type="file" accept="video/*" data-f="video" hidden></label><span class="st"></span></div>
+  <div class="r"><label class="fb">🖼🖼 صور كتير مع بعض<input type="file" accept="image/*" multiple data-m hidden></label><select data-k="gl">${opt(GLS)}</select><span class="mt"></span></div>
+  <div class="ths r"></div>
   <textarea data-k="text" rows="2" placeholder="الكلام"></textarea>
   <div class="r"><label>📅 <input type="date" data-k="date"></label><select data-k="dm">${opt(DMS)}</select></div>
   <details><summary>🎨 الشكل والحركة</summary>
@@ -160,6 +165,20 @@ function draw(){
   </details>`;
   const st=d.querySelector(".st");
   st.textContent=s.src?"✓ فيه ملف":"";
+  s.imgs=s.imgs||[];
+  const ths=d.querySelector(".ths"),mt=d.querySelector(".mt");
+  const drawTh=()=>{ths.innerHTML="";s.imgs.forEach((u,j)=>{const w=document.createElement("span"),i=document.createElement("img"),x=document.createElement("button");
+   i.src=thumb({type:"image",src:u});i.style.cssText="width:48px;height:48px;object-fit:cover;border-radius:8px";x.textContent="✕";x.style.cssText="padding:0 6px";
+   x.onclick=()=>{s.imgs.splice(j,1);dirty=true;drawTh()};w.append(i,x);ths.append(w)});mt.textContent=s.imgs.length?s.imgs.length+" صورة إضافية":""};
+  drawTh();
+  d.querySelector("[data-m]").onchange=async e=>{
+   const fs=[...e.target.files];if(!fs.length)return;
+   for(let j=0;j<fs.length;j++){
+    try{mt.textContent=`جاري رفع ${j+1}/${fs.length}…`;s.imgs.push(await upload(fs[j],p=>mt.textContent=`جاري رفع ${j+1}/${fs.length} (${p}%)`));dirty=true}
+    catch(x){mt.textContent="فشل الرفع: "+x.message;break}
+   }
+   drawTh();
+  };
   d.querySelectorAll("[data-k]").forEach(e=>{
    const key=e.dataset.k;
    e.value=s[key]??DEF[key]??"";
